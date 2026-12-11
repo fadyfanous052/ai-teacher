@@ -1,0 +1,1 @@
+{"functions":{"api/explain.js":{"maxDuration":60},"api/voice.js":{"maxDuration":60}},"headers":[{"headers":[{"key":"Cache-Control","value":"no-cache, no-store, must-revalidate"},{"key":"Service-Worker-Allowed","value":"/"}],"source":"/sw.js"},{"headers":[{"key":"Content-Type","value":"application/manifest+json; charset=utf-8"}],"source":"/manifest.webmanifest"}]}
