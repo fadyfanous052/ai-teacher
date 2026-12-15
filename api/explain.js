@@ -1,5 +1,5 @@
 // شارح المنهج — دالة الشرح على Vercel
-// المفتاح بييجي من متغير البيئة GEMINI_API_KEY بس، وممنوع يتحط أي مفتاح حقيقي في الكود.
+// المفتاح بييجي من متغيرات البيئة GEMINI_API_KEY أو GROQ_API_KEY بس، وممنوع يتحط أي مفتاح حقيقي في الكود.
 
 var MAX_TEXT = 12000;      // أقصى طول لنص الدرس / نص الـPDF، عشان ما نستهلكش حدود الخدمة على الفاضي
 var MAX_LESSON = 200;
@@ -57,10 +57,11 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ error: "الطريقة دي مش مسموحة، ابعت طلب الشرح من التطبيق." });
   }
 
-  var apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
+  var geminiKey = process.env.GEMINI_API_KEY;
+  var groqKey = process.env.GROQ_API_KEY;
+  if (!geminiKey && !groqKey) {
     return res.status(503).json({
-      error: "خدمة الشرح لسه مش مفعّلة على الموقع. صاحب الموقع محتاج يحط مفتاح GEMINI_API_KEY في إعدادات Vercel الأول، وبعدها الشرح هيشتغل على طول."
+      error: "خدمة الشرح لسه مش مفعّلة على الموقع. صاحب الموقع محتاج يحط مفتاح خدمة الذكاء الاصطناعي في إعدادات الموقع الأول، وبعدها الشرح هيشتغل على طول."
     });
   }
 
@@ -75,20 +76,35 @@ module.exports = async function handler(req, res) {
     return res.status(400).json({ error: "اكتب اسم الدرس، أو ارفع PDF، أو الزق نص الدرس الأول." });
   }
 
-  var model = process.env.GEMINI_MODEL || "gemini-flash-latest";
+  var prompt = buildPrompt(body);
   try {
-    var response = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/" +
-        encodeURIComponent(model) + ":generateContent",
-      {
+    var response;
+    if (geminiKey) {
+      var model = process.env.GEMINI_MODEL || "gemini-flash-latest";
+      response = await fetch(
+        "https://generativelanguage.googleapis.com/v1beta/models/" +
+          encodeURIComponent(model) + ":generateContent",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0.4, maxOutputTokens: 4096 }
+          })
+        }
+      );
+    } else {
+      response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + groqKey },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: buildPrompt(body) }] }],
-          generationConfig: { temperature: 0.4, maxOutputTokens: 4096 }
+          model: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
+          messages: [{ role: "user", content: prompt }],
+          temperature: 0.4,
+          max_tokens: 4096
         })
-      }
-    );
+      });
+    }
     var data = await response.json().catch(function () { return null; });
     if (!response.ok) {
       if (response.status === 429) {
@@ -99,12 +115,17 @@ module.exports = async function handler(req, res) {
       var detail = data && data.error && data.error.message;
       return res.status(502).json({
         error: "خدمة الشرح ردت بخطأ" + (detail ? " (" + detail + ")" : "") +
-          ". اتأكد إن مفتاح GEMINI_API_KEY سليم وإن النموذج متاح، وجرّب تاني."
+          ". اتأكد إن مفتاح خدمة الشرح سليم وإن النموذج متاح، وجرّب تاني."
       });
     }
-    var parts = data && data.candidates && data.candidates[0] &&
-      data.candidates[0].content && data.candidates[0].content.parts || [];
-    var explanation = parts.map(function (p) { return p.text || ""; }).join("").trim();
+    var explanation = "";
+    if (geminiKey) {
+      var parts = data && data.candidates && data.candidates[0] &&
+        data.candidates[0].content && data.candidates[0].content.parts || [];
+      explanation = parts.map(function (p) { return p.text || ""; }).join("").trim();
+    } else if (data && data.choices && data.choices[0] && data.choices[0].message) {
+      explanation = String(data.choices[0].message.content || "").trim();
+    }
     if (!explanation) {
       return res.status(502).json({ error: "خدمة الشرح ما رجّعتش شرح المرة دي، جرّب تاني أو حدّد الدرس أكتر." });
     }
