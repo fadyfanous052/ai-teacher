@@ -9,6 +9,14 @@ function clean(value, max) {
   return String(value == null ? "" : value).trim().slice(0, max);
 }
 
+// لو الدرس أو الـPDF بالإنجليزي، الشرح يبقى بالإنجليزي؛ ولو بالعربي، الشرح بالمصري.
+function isEnglish() {
+  var sample = Array.prototype.join.call(arguments, " ");
+  var latin = (sample.match(/[A-Za-z]/g) || []).length;
+  var arabic = (sample.match(/[\u0600-\u06FF]/g) || []).length;
+  return latin > 20 && latin > arabic * 2;
+}
+
 function buildPrompt(body) {
   var lesson = clean(body.lesson, MAX_LESSON);
   var subject = clean(body.subject, 80);
@@ -17,6 +25,21 @@ function buildPrompt(body) {
     .filter(Boolean).join("، ");
 
   if (body.mode === "followup") {
+    if (isEnglish(body.question, body.context, lesson)) {
+      return [
+        "You are a patient teacher explaining to a student in simple, clear English.",
+        subject ? ("Subject: " + subject + ".") : "",
+        year ? ("School year: " + year + ".") : "",
+        lesson ? ("Lesson: " + lesson + ".") : "",
+        "The explanation already given to the student:",
+        clean(body.context, MAX_CONTEXT),
+        "",
+        "Student question: " + clean(body.question, MAX_QUESTION),
+        "",
+        "Answer only their question in simple English, with a small example if it helps, and end with a short question to check they understood.",
+        "Answer in English only, even if the question mixes languages. If the question is outside the lesson, say so honestly and bring them back to the lesson. Do not invent facts you are not sure of."
+      ].filter(Boolean).join("\n");
+    }
     return [
       "انت مدرّس مصري صبور بيشرح لطالب مصري بالمصري البسيط الواضح، من غير فصحى تقيلة.",
       who ? ("بيانات الطالب: " + who + ".") : "",
@@ -32,6 +55,27 @@ function buildPrompt(body) {
   }
 
   var text = clean(body.text, MAX_TEXT);
+  if (isEnglish(text, lesson)) {
+    return [
+      "You are a patient teacher explaining to a student in simple, clear English, with everyday examples.",
+      subject ? ("Subject: " + subject + ".") : "",
+      year ? ("School year: " + year + ".") : "",
+      lesson ? ("Lesson or topic to explain: " + lesson + ".") : "",
+      text
+        ? "The lesson text the student sent (from a PDF or pasted). Explain from this text itself and do not add facts from outside it except for simple clarification:\n\"\"\"\n" + text + "\n\"\"\""
+        : "The student sent no text. Explain the lesson from the stated school year if given; if the lesson is unclear, ask them to specify the subject and year.",
+      "",
+      "Write the explanation in English only, in this order with these exact headings:",
+      "## The idea in simple words",
+      "## Step-by-step explanation",
+      "## Solved examples",
+      "## Summary to memorize",
+      "## Practice questions with answers",
+      "",
+      "Keep each part clear and not too long. Give at least 3 practice questions, each with its answer right below it.",
+      "If the text is incomplete or unclear, say honestly what is missing instead of inventing an explanation."
+    ].filter(Boolean).join("\n");
+  }
   return [
     "انت مدرّس مصري صبور بيشرح لطالب مصري بالمصري البسيط الواضح، من غير فصحى تقيلة، وبأمثلة من الحياة اليومية في مصر.",
     who ? ("بيانات الطالب: " + who + ".") : "",
