@@ -367,6 +367,16 @@ function renderSaved(){
 
 /* ---------- Voice: native ar-EG from the server, device voice only as a labelled fallback ---------- */
 function plainText(md){return String(md||"").replace(/^#{1,3}\s+/gm,"").replace(/\*\*/g,"").replace(/^[-*•]\s+/gm,"").trim()}
+/* الصوت يمشي مع لغة الشرح: إنجليزي يبقى صوت إنجليزي، وعربي يبقى الصوت المصري المختار */
+function isEnglishText(text){
+  var latin=(String(text||"").match(/[A-Za-z]/g)||[]).length;
+  var arabic=(String(text||"").match(/[\u0600-\u06FF]/g)||[]).length;
+  return latin>20&&latin>arabic*2;
+}
+function effectiveVoice(){
+  return isEnglishText(currentLesson&&currentLesson.explanation)
+    ? "en-US-AriaNeural" : $("voiceName").value;
+}
 function splitForVoice(text){
   var parts=[], rest=text;
   while(rest.length>1100){
@@ -392,20 +402,22 @@ $("voiceBtn").addEventListener("click",async function(){
   voiceAbort=false; voicePlaying=true;
   $("voiceBtn").disabled=true; $("stopVoiceBtn").classList.remove("hidden");
   var segments=splitForVoice(plainText(currentLesson.explanation));
+  var voiceToUse=effectiveVoice();
+  var englishVoice=voiceToUse.indexOf("en-")===0;
   try{
     for(var i=0;i<segments.length;i++){
       if(voiceAbort)break;
-      $("voiceStatus").textContent="بجهّز الصوت المصري... جزء "+(i+1)+" من "+segments.length;
-      var voiceCache=null, voiceCacheKey="/voice-cache/"+hashText(segments[i])+"-"+$("voiceName").value;
+      $("voiceStatus").textContent=(englishVoice?"بجهّز الصوت الإنجليزي... جزء ":"بجهّز الصوت المصري... جزء ")+(i+1)+" من "+segments.length;
+      var voiceCache=null, voiceCacheKey="/voice-cache/"+hashText(segments[i])+"-"+voiceToUse;
       try{ if(window.caches) voiceCache=await caches.open("ai-teacher-voice-v1"); }catch(e){}
       var cachedVoice=voiceCache?await voiceCache.match(voiceCacheKey).catch(function(){return null}):null;
       var blob;
       if(cachedVoice){ blob=await cachedVoice.blob(); }
       else{
-        var res=await fetch("/api/voice",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:segments[i],voice:$("voiceName").value})});
+        var res=await fetch("/api/voice",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:segments[i],voice:voiceToUse})});
         if(!res.ok){
           var data=null; try{data=await res.json()}catch(e){}
-          throw new Error((data&&data.error)||"خدمة الصوت المصري مش متاحة دلوقتي.");
+          throw new Error((data&&data.error)||"خدمة الصوت مش متاحة دلوقتي.");
         }
         if(voiceCache){ try{await voiceCache.put(voiceCacheKey,res.clone())}catch(e){} }
         blob=await res.blob();
@@ -422,7 +434,7 @@ $("voiceBtn").addEventListener("click",async function(){
     if(!voiceAbort)$("voiceStatus").textContent="خلص الشرح الصوتي.";
   }catch(err){
     if(!voiceAbort){
-      showError("voiceError",err.message+" تقدر تستخدم صوت الجهاز كبديل مؤقت، بس خلي بالك: صوت الجهاز مش مصري أصلي وجودته على حسب موبايلك.");
+      showError("voiceError",err.message+" تقدر تستخدم صوت الجهاز كبديل مؤقت، بس خلي بالك: جودة صوت الجهاز على حسب موبايلك.");
       $("deviceVoiceBtn").classList.remove("hidden");
       $("voiceStatus").textContent="";
     }
@@ -434,10 +446,13 @@ $("deviceVoiceBtn").addEventListener("click",function(){
   if(!currentLesson||!window.speechSynthesis)return;
   speechSynthesis.cancel();
   var u=new SpeechSynthesisUtterance(plainText(currentLesson.explanation));
-  u.lang="ar-EG"; u.rate=parseFloat($("voiceSpeed").value)||1;
-  var voices=speechSynthesis.getVoices().filter(function(v){return /^ar/i.test(v.lang)});
+  var english=isEnglishText(currentLesson.explanation);
+  u.lang=english?"en-US":"ar-EG"; u.rate=parseFloat($("voiceSpeed").value)||1;
+  var voices=speechSynthesis.getVoices().filter(function(v){return english?/^en/i.test(v.lang):/^ar/i.test(v.lang)});
   if(voices.length)u.voice=voices[0];
-  $("voiceStatus").textContent="شغال بصوت الجهاز المؤقت، وده مش صوت مصري أصلي.";
+  $("voiceStatus").textContent=english
+    ? "شغال بصوت الجهاز المؤقت بالإنجليزي."
+    : "شغال بصوت الجهاز المؤقت، وده مش صوت مصري أصلي.";
   $("stopVoiceBtn").classList.remove("hidden");
   u.onend=function(){$("stopVoiceBtn").classList.add("hidden");$("voiceStatus").textContent=""};
   speechSynthesis.speak(u);
